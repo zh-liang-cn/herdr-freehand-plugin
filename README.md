@@ -16,7 +16,7 @@ macOS and Linux only (the reporter uses Unix sockets and `fcntl`).
 ## Install
 
 ```bash
-herdr plugin install <owner>/herdr-freehand-plugin --yes
+herdr plugin install zh-liang-cn/herdr-freehand-plugin --yes
 herdr plugin action invoke freehand.install-hooks
 herdr plugin action invoke freehand.status
 ```
@@ -24,7 +24,7 @@ herdr plugin action invoke freehand.status
 For local development, link the working tree instead of installing:
 
 ```bash
-git clone https://github.com/<owner>/herdr-freehand-plugin
+git clone https://github.com/zh-liang-cn/herdr-freehand-plugin
 herdr plugin link ./herdr-freehand-plugin
 herdr plugin action invoke freehand.install-hooks
 ```
