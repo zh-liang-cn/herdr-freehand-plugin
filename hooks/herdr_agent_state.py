@@ -21,6 +21,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -86,7 +87,7 @@ def send(method: str, params: dict, timeout: float = 0.8) -> bool:
         return False
 
 
-def report_state(state: str, sid: str = None, message: str = None) -> bool:
+def report_state(state: str, sid: str | None = None, message: str | None = None) -> bool:
     params = {"state": state, "seq": next_seq()}
     if sid:
         params["agent_session_id"] = sid
@@ -116,6 +117,15 @@ def state_paths(pane: str):
     return base / (safe + ".pid"), base / (safe + ".lock")
 
 
+_FREEHAND_CMD_RE = re.compile(r"(?:^|[/\s])freehand(?:\s|$)")
+
+
+def is_freehand_cmd(cmd: str) -> bool:
+    """Match `freehand`, `/path/to/freehand ...args` or `python -m freehand`, not this hook script."""
+    cmd = (cmd or "").strip()
+    return "herdr_agent_state" not in cmd and bool(_FREEHAND_CMD_RE.search(cmd))
+
+
 def freehand_ancestor_pid():
     """PID of the FreeHand process that ran this hook (the hook itself is a child of it)."""
     try:
@@ -139,10 +149,8 @@ def freehand_ancestor_pid():
         if ppid <= 1:
             return None
         parent = table.get(ppid)
-        if parent:
-            pcmd = parent[1].strip()
-            if "herdr_agent_state" not in pcmd and pcmd.endswith("freehand"):
-                return ppid
+        if parent and is_freehand_cmd(parent[1]):
+            return ppid
         pid = ppid
     return None
 
@@ -160,9 +168,23 @@ def process_alive(pid: int, verify: bool = False) -> bool:
         out = subprocess.check_output(
             ["ps", "-o", "command=", "-p", str(pid)], text=True, stderr=subprocess.DEVNULL
         )
+    except subprocess.CalledProcessError:
+        return False  # exited between kill(pid, 0) and ps
     except (OSError, subprocess.SubprocessError):
         return True
-    return "freehand" in out and "herdr_agent_state" not in out
+    return is_freehand_cmd(out)
+
+
+def is_watcher_pid(pid: int) -> bool:
+    """Only SIGTERM a pidfile's process if it is really one of our watchers (avoid recycled pids)."""
+    try:
+        out = subprocess.check_output(
+            ["ps", "-o", "command=", "-p", str(pid)], text=True, stderr=subprocess.DEVNULL
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    parts = out.split()
+    return len(parts) >= 3 and parts[1].endswith("herdr_agent_state.py") and parts[2] == "watch"
 
 
 def start_watcher(sid: str) -> None:
@@ -178,7 +200,7 @@ def start_watcher(sid: str) -> None:
         old = int(pidfile.read_text().strip())
     except (OSError, ValueError):
         old = 0
-    if old and old != os.getpid():
+    if old and old != os.getpid() and is_watcher_pid(old):
         try:
             os.kill(old, signal.SIGTERM)
         except OSError:
@@ -249,7 +271,10 @@ def cmd_watch(argv) -> int:
         return 0
     pane = env[0]
     pidfile, lockfile = state_paths(pane)
-    lock_fd = open(lockfile, "a+")
+    try:
+        lock_fd = open(lockfile, "a+")
+    except OSError:
+        return 0
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -261,7 +286,6 @@ def cmd_watch(argv) -> int:
         pass
     journal = session_dir(sid) / "log" / "journal.jsonl"
     pos = offset
-    state = "idle"
     last_verify = 0.0
     try:
         while True:
@@ -299,9 +323,9 @@ def cmd_watch(argv) -> int:
                                 want = "idle"
                             else:
                                 continue
-                            if want != state:
-                                state = want
-                                report_state(state, sid)
+                            # Normal turns never write turn_end to the journal (post_turn reports idle
+                            # from a separate process), so never gate on a loop-local state variable.
+                            report_state(want, sid)
                 except OSError:
                     pass
             time.sleep(0.25)

@@ -1,6 +1,6 @@
 id = "freehand"
 name = "FreeHand"
-version = "0.1.0"
+version = "0.1.1"
 min_herdr_version = "0.9.2"
 description = "Start FreeHand in a Herdr pane and report its state to Herdr"
 platforms = ["macos", "linux"]

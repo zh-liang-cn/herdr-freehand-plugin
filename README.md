@@ -1,5 +1,7 @@
 # herdr-freehand-plugin
 
+[中文说明](README.zh-CN.md)
+
 Local [Herdr](https://herdr.dev) plugin for [FreeHand](https://github.com/microsoft/FreeHand).
 
 - `start` — split the current pane to the right (same cwd) and run `freehand`. If the
@@ -47,8 +49,10 @@ How it works:
 
 - `hooks/herdr_agent_state.py` is installed as FreeHand user hooks. `on_session_start`
   reports `idle` with the session id and resume command, then starts a per-pane journal
-  watcher (`log/journal.jsonl`): `kind: "user"` -> `working`, `turn_end`/`interrupt` ->
-  `idle`, FreeHand process exit -> `pane.release_agent`. `post_turn` reports `idle`.
+  watcher (`log/journal.jsonl`): every non-context `kind: "user"` -> `working` (reported on
+  every user message so an external `post_turn` `idle` never desyncs it), `turn_end`/`interrupt`
+  -> `idle`, FreeHand process exit -> `pane.release_agent`. `post_turn` reports `idle`.
+  FreeHand itself is detected among hook ancestors even with flags such as `--resume <id>`.
 - Everything is guarded by `HERDR_ENV=1`; headless (`-p` / web / ACP) sessions are not
   reported. Nothing happens outside a Herdr pane.
 
